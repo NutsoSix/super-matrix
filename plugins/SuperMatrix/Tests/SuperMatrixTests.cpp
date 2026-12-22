@@ -28,9 +28,11 @@ static const char* kXpanderSample =
 static void makeMatrixRaw (juce::uint8* raw, const char* name)
 {
     std::memset (raw, 0, 134);
+    bool ended = false;                      // pad with spaces after the name ends; never read past its terminator
     for (int i = 0; i < 8; ++i)
     {
-        int c = name[i] ? name[i] : ' ';
+        ended = ended || name[i] == 0;
+        int c = ended ? ' ' : name[i];
         raw[i] = (juce::uint8) (c & 0x3F);   // stored clipped to 6 bits
     }
     raw[8] = 2;     // unison
