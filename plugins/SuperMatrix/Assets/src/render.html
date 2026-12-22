@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!-- Super Matrix artwork generator (app icon, installer images).
+     Rendered by make_assets.py through headless Edge (--dump-dom): every image
+     is drawn from SVG into a canvas at its exact pixel size, and the results are
+     written into #out as JSON (PNG data URLs, plus raw RGBA for the small .ico
+     frames). Edit the SVG builders below and re-run make_assets.py.
+     Colours match the plugin: ENV blue, VCA teal, DCO amber, VCF red, VFD green. -->
+<html><head><meta charset="utf-8"><title>render</title></head>
+<body><pre id="out">pending</pre>
+<script>
+const VERSION = new URLSearchParams(location.search).get('v') || '';
+const STRIPES = ['#4A95FF', '#2FD1BD', '#F2A33A', '#FF4F52'];
+const VFD = '#42FFD2', MAG = '#FF57AD';
+
+// Modulation-matrix grid: dim nodes, a few lit patch cords between them.
+function matrixGrid(x0, y0, step, n, cords, nodeR, cordW, glowId) {
+  let dots = '';
+  for (let r = 0; r < n; r++)
+    for (let c = 0; c < n; c++)
+      dots += `<circle cx="${x0 + c * step}" cy="${y0 + r * step}" r="${nodeR}" fill="#2B3A38"/>`;
+  const P = (c, r) => [x0 + c * step, y0 + r * step];
+  let lines = '', lit = '';
+  for (const [a, b, col] of cords) {
+    const [xa, ya] = P(a[0], a[1]), [xb, yb] = P(b[0], b[1]);
+    const mx = (xa + xb) / 2, my = Math.max(ya, yb) + step * 0.4;
+    lines += `<path d="M${xa},${ya} Q${mx},${my} ${xb},${yb}" fill="none" stroke="${col}" stroke-width="${cordW}" stroke-linecap="round"/>`;
+    lit += `<circle cx="${xa}" cy="${ya}" r="${nodeR * 1.45}" fill="${col}"/><circle cx="${xb}" cy="${yb}" r="${nodeR * 1.45}" fill="${col}"/>`;
+  }
+  return `${dots}<g filter="url(#${glowId})" opacity="0.8">${lines}${lit}</g>${lines}${lit}`;
+}
+
+function plateDefs() {
+  return `
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2C3037"/><stop offset="0.55" stop-color="#16191D"/><stop offset="1" stop-color="#090B0D"/>
+    </linearGradient>
+    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.10"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="core" cx="0.5" cy="0.68" r="0.55">
+      <stop offset="0" stop-color="${VFD}" stop-opacity="0.16"/><stop offset="1" stop-color="${VFD}" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5"/></filter>`;
+}
+
+function iconBig() {
+  const cords = [[[0, 0], [2, 1], VFD], [[1, 2], [3, 0], '#F2A33A'], [[0, 3], [3, 3], MAG], [[2, 2], [3, 1], '#4A95FF']];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>${plateDefs()}<clipPath id="plate"><rect x="12" y="12" width="232" height="232" rx="54"/></clipPath></defs>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#bg)"/>
+  <g clip-path="url(#plate)">
+    <rect x="0" y="0" width="256" height="256" fill="url(#core)"/>
+    ${Array.from({length: 40}, (_, i) => `<line x1="12" y1="${14 + i * 6}" x2="244" y2="${14 + i * 6}" stroke="#fff" stroke-opacity="0.02"/>`).join('')}
+    <rect x="12" y="12" width="232" height="100" fill="url(#hl)"/>
+  </g>
+  <rect x="13" y="13" width="230" height="230" rx="53" fill="none" stroke="#4A505A" stroke-width="2"/>
+  ${STRIPES.map((c, i) => `<rect x="44" y="${44 + i * 13}" width="${150 - i * 26}" height="7" rx="3.5" fill="${c}"/>`).join('')}
+  ${matrixGrid(74, 106, 36, 4, cords, 6, 6.5, 'glow')}
+</svg>`;
+}
+
+// 16-32 px: the four logo stripes only, fat enough to read in a taskbar.
+function iconSmall() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#30343D"/><stop offset="1" stop-color="#0C0E11"/></linearGradient></defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  ${STRIPES.map((c, i) => `<rect x="44" y="${50 + i * 42}" width="${168 - i * 30}" height="28" rx="14" fill="${c}"/>`).join('')}
+</svg>`;
+}
+
+// Installer welcome/finish panel (164 x 314 at 100 %).
+function wizardSide() {
+  const W = 164, H = 314;
+  const cords = [[[0, 0], [2, 1], VFD], [[1, 2], [3, 0], '#F2A33A'], [[0, 3], [3, 3], MAG], [[2, 2], [3, 1], '#4A95FF'], [[0, 1], [1, 3], '#FF4F52']];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#23262C"/><stop offset="0.6" stop-color="#121418"/><stop offset="1" stop-color="#08090B"/>
+    </linearGradient>
+    <radialGradient id="core" cx="0.5" cy="0.55" r="0.7">
+      <stop offset="0" stop-color="${VFD}" stop-opacity="0.13"/><stop offset="1" stop-color="${VFD}" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#bg)"/>
+  <rect width="${W}" height="${H}" fill="url(#core)"/>
+  ${Array.from({length: 105}, (_, i) => `<line x1="0" y1="${i * 3}" x2="${W}" y2="${i * 3}" stroke="#fff" stroke-opacity="0.018"/>`).join('')}
+  ${STRIPES.map((c, i) => `<rect x="15" y="${16 + i * 6}" width="${96 - i * 16}" height="3" fill="${c}"/>`).join('')}
+  <text x="14" y="64" font-family="Segoe UI, Arial" font-weight="800" font-size="27" letter-spacing="1.5" fill="#F2F4F7">SUPER</text>
+  <text x="15" y="84" font-family="Segoe UI, Arial" font-weight="400" font-size="17" letter-spacing="5.5" fill="${VFD}">MATRIX</text>
+  ${matrixGrid(34, 130, 32, 4, cords, 4, 3.4, 'glow')}
+  <text x="14" y="266" font-family="Segoe UI, Arial" font-weight="600" font-size="7.9" letter-spacing="0.5" fill="#9AA0A6">MATRIX-6 · 1000 · 12 · XPANDER</text>
+  <text x="14" y="282" font-family="Segoe UI, Arial" font-weight="600" font-size="9.5" letter-spacing="1.5" fill="#9AA0A6">32 VOICES · ASIO</text>
+  <text x="14" y="298" font-family="Segoe UI, Arial" font-size="9" letter-spacing="1" fill="#5F656E">NOIZEFIELD${VERSION ? '  ·  v' + VERSION : ''}</text>
+</svg>`;
+}
+
+function render(svg, w, h, raw) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+      const r = { png: c.toDataURL('image/png').split(',')[1] };
+      if (raw) {
+        const px = ctx.getImageData(0, 0, w, h).data;
+        let s = '';
+        for (let i = 0; i < px.length; i += 0x8000) s += String.fromCharCode.apply(null, px.subarray(i, i + 0x8000));
+        r.rgba = btoa(s);
+      }
+      resolve(r);
+    };
+    img.onerror = () => reject(new Error('svg failed to load'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+
+(async () => {
+  const out = {};
+  const big = iconBig(), small = iconSmall(), side = wizardSide();
+  for (const s of [16, 20, 24, 32])  out['ico' + s] = await render(small, s, s, true);
+  for (const s of [40, 48, 64])      out['ico' + s] = await render(big, s, s, true);
+  for (const s of [128, 256, 512, 1024]) out['ico' + s] = await render(big, s, s, false);
+  out.small64 = await render(small, 64, 64, false);
+  for (const s of [58, 116, 174])    out['wsmall' + s] = await render(big, s, s, false);
+  for (const k of [1, 2, 3])         out['wside' + k] = await render(side, 164 * k, 314 * k, false);
+  document.getElementById('out').textContent = JSON.stringify(out);
+})().catch(e => { document.getElementById('out').textContent = 'ERROR ' + e.message; });
+</script></body></html>

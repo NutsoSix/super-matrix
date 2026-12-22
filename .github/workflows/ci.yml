@@ -1,0 +1,41 @@
+# Build Super Matrix and run its tests on every push and pull request.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: JUCE 9.0.1
+        uses: actions/cache@v4
+        id: juce
+        with:
+          path: _tools/JUCE
+          key: juce-9.0.1
+
+      - name: Fetch JUCE
+        if: steps.juce.outputs.cache-hit != 'true'
+        run: git clone --branch 9.0.1 --depth 1 https://github.com/juce-framework/JUCE _tools/JUCE
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DSUPERMATRIX_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target SuperMatrix_VST3 SuperMatrixTests
+
+      - name: Tests
+        shell: pwsh
+        run: |
+          $t = Get-ChildItem build -Recurse -Filter SuperMatrixTests.exe | Where-Object { $_.FullName -match 'Release' } | Select-Object -First 1
+          & $t.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
