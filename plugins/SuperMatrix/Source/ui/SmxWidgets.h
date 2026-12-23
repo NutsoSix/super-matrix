@@ -186,11 +186,11 @@ public:
 // ---------------------------------------------------------------------------
 //  Knob: rotary + silkscreen label + live value
 // ---------------------------------------------------------------------------
-// REF SYS controls are not part of a patch: turning them does not mark the patch edited.
+// REF SYS and PER-NOTE are not part of a patch: turning them does not mark the patch edited.
 inline bool isGlobalParam (const juce::AudioProcessorParameter* p)
 {
     auto* wid = dynamic_cast<const juce::AudioProcessorParameterWithID*> (p);
-    return wid != nullptr && wid->paramID.startsWith ("ref");
+    return wid != nullptr && (wid->paramID.startsWith ("ref") || wid->paramID == "pernote");
 }
 
 class Knob : public juce::Component, private juce::Slider::Listener

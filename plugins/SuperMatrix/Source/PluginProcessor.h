@@ -10,6 +10,8 @@
 #include "SmxLibrary.h"
 #include "SmxSysex.h"
 #include "SmxRefSys.h"
+#include "midi2/NoteDetail.h"
+#include "midi2/NoteExpression.h"
 
 class SuperMatrixProcessor : public juce::AudioProcessor,
                              public juce::ChangeBroadcaster,
@@ -31,6 +33,8 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
+    bool supportsMPE() const override { return true; }
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return vst3Extension.get(); }
     double getTailLengthSeconds() const override { return 8.0; }
 
     int getNumPrograms() override;
@@ -70,6 +74,8 @@ public:
     smx::Engine engine;
     juce::MidiKeyboardState keyboardState;
     std::atomic<int> midiActivity { 0 };
+    // What the host really sends, for the display: velocity finer than 128 steps, per-note data.
+    std::atomic<bool> fineVelocitySeen { false }, perNoteSeen { false };
 
 private:
     void handleMidi (const juce::MidiMessage& m);
@@ -95,7 +101,18 @@ private:
     std::atomic<int> pendingProgram { -1 };
 
     bool sustainDown = false;
-    std::array<bool, 128> sustainedNotes {};
+    std::array<juce::uint32, 128> sustainedNotes {};      // bit = MPE channel, bit 0 = any
+    void releaseSustained (const float* p);
+
+    // Note detail (0.4.0): fine velocity always, per-note pitch / pressure / timbre with PER-NOTE on.
+    notedetail::Reader detail;
+    std::atomic<float>* perNote = nullptr;
+    std::unique_ptr<juce::VST3ClientExtensions> vst3Extension;
+    struct Member { float bend = 0.0f, pressure = 0.0f, timbre = -1.0f; int rpnMsb = 127, rpnLsb = 127; };
+    std::array<Member, 17> member {};                      // MPE channels 2..16
+    float memberBendRange = 48.0f;
+    void handleExpression (const notedetail::Expression&);
+    bool handleMember (const juce::MidiMessage&);
     std::array<float, 128> polyPressure {};
     float channelPressure = 0.0f;
 

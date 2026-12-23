@@ -227,6 +227,9 @@ public:
         g.setColour (on.withAlpha (0.5f));
         g.setFont (mono (8.0f, false));
         g.drawText ("MIDI", juce::Rectangle<int> (530, 100, 24, 9), juce::Justification::centredRight);
+        // what the host sends: velocity in 128 steps or finer, and whether per-note data arrives
+        g.drawText (juce::String (proc.fineVelocitySeen.load() ? "VEL FINE" : "VEL 7-BIT") + (proc.perNoteSeen.load() ? "  PER-NOTE" : ""),
+                    juce::Rectangle<int> (440, 101, 92, 9), juce::Justification::centredLeft);
     }
 
 private:
@@ -437,6 +440,7 @@ public:
             knob ("spread", "SPREAD", col::master, x, y, cw, 70);
             selector ("poly", col::master, 1170, 88, 96, 34, "VOICES");
             selector ("kbmode", col::master, 1272, 88, 124, 34, "KEY MODE");
+            led ("pernote", "PER-NOTE", col::master, 1404, 90, 88, 28);
         }
 
         // -------------------------------------------------------- row 1

@@ -17,6 +17,10 @@ SuperMatrixProcessor::SuperMatrixProcessor()
     refOn = apvts.getRawParameterValue ("refon");      refRoom = apvts.getRawParameterValue ("refroom");
     refStage = apvts.getRawParameterValue ("refstage"); refWall = apvts.getRawParameterValue ("refwall");
     refMix = apvts.getRawParameterValue ("refmix");
+    perNote = apvts.getRawParameterValue ("pernote");
+   #if NOTEDETAIL_VST3
+    vst3Extension = notedetail::createNoteExpressionExtension();
+   #endif
 
     banks.push_back (factoryBank());
     Bank user;
@@ -72,6 +76,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SuperMatrixProcessor::create
     out.push_back (pct ("refstage", "Ref Sys Stage", 50.0f, [] (float v) { return "x" + juce::String (0.85f + 0.5f * v / 100.0f, 2); }));
     out.push_back (pct ("refwall", "Ref Sys Wall Bass", 50.0f, [] (float v) { return "+" + juce::String (5.0f * v / 100.0f, 1) + " dB"; }));
     out.push_back (pct ("refmix", "Ref Sys Mix", 100.0f, percent));
+    // PER-NOTE (0.4.0): not part of a patch either. Off = every session plays as before.
+    out.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "pernote", 2 }, "Per-Note Expression", false));
     return { out.begin(), out.end() };
 }
 
@@ -110,11 +116,89 @@ void SuperMatrixProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     refDryR.assign (refDryL.size(), 0.0f);
     refWasOn = false;
     keyboardState.reset();
+    detail.reset();
+    member.fill ({});
 }
 
 bool SuperMatrixProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+}
+
+void SuperMatrixProcessor::releaseSustained (const float* p)
+{
+    for (int n = 0; n < 128; ++n)
+    {
+        for (int ch = 0; ch <= 16; ++ch)
+            if ((sustainedNotes[(size_t) n] >> ch) & 1u) engine.noteOff (n, 0.0f, p, ch);
+        sustainedNotes[(size_t) n] = 0;
+    }
+}
+
+// VST3 note expression: one note, found by the host's id.
+void SuperMatrixProcessor::handleExpression (const notedetail::Expression& e)
+{
+    if (e.id < 0) return;
+    perNoteSeen.store (true, std::memory_order_relaxed);
+    if (perNote->load (std::memory_order_relaxed) < 0.5f) return;
+    engine.forNotes ([&] (int, const PerNote& n) { return n.id == e.id; }, [&] (PerNote& n)
+    {
+        if      (e.type == notedetail::exprTuning)   n.expression = notedetail::unitToSemis (e.value);
+        else if (e.type == notedetail::exprPressure) n.pressure = (float) e.value;
+        else if (e.type == notedetail::exprTimbre)   n.timbre = (float) e.value;
+    });
+}
+
+// With PER-NOTE on: polyphonic aftertouch plays its own note, and channels 2..16 are MPE member
+// channels, one note each. Channel 1 stays the master channel (the whole synth).
+bool SuperMatrixProcessor::handleMember (const juce::MidiMessage& m)
+{
+    const int ch = m.getChannel();
+    if (m.isAftertouch() || (ch > 1 && (m.isPitchWheel() || m.isChannelPressure())))
+        perNoteSeen.store (true, std::memory_order_relaxed);
+    if (perNote->load (std::memory_order_relaxed) < 0.5f) return false;
+
+    if (m.isAftertouch())
+    {
+        const float v = (float) m.getAfterTouchValue() / 127.0f;
+        const int key = m.getNoteNumber();
+        engine.forNotes ([&] (int n, const PerNote& pn) { return n == key && pn.onChannel (ch); }, [&] (PerNote& pn) { pn.pressure = v; });
+        return true;
+    }
+    if (ch < 2) return false;
+
+    auto& c = member[(size_t) ch];
+    auto mine = [ch] (int, const PerNote& pn) { return pn.channel == ch; };
+    if (m.isPitchWheel())
+    {
+        c.bend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f;
+        engine.forNotes (mine, [&] (PerNote& pn) { pn.bend = c.bend * memberBendRange; });
+        return true;
+    }
+    if (m.isChannelPressure())
+    {
+        c.pressure = (float) m.getChannelPressureValue() / 127.0f;
+        engine.forNotes (mine, [&] (PerNote& pn) { pn.pressure = c.pressure; });
+        return true;
+    }
+    if (m.isController())
+    {
+        const int v = m.getControllerValue();
+        switch (m.getControllerNumber())
+        {
+            case 74:
+                c.timbre = (float) v / 127.0f;
+                engine.forNotes (mine, [&] (PerNote& pn) { pn.timbre = c.timbre; });
+                return true;
+            case 101: c.rpnMsb = v; return true;
+            case 100: c.rpnLsb = v; return true;
+            case 6:   // RPN 0: bend range of all member channels
+                if (c.rpnMsb == 0 && c.rpnLsb == 0) memberBendRange = (float) juce::jlimit (0, 96, v);
+                return true;
+            default: break;
+        }
+    }
+    return false;
 }
 
 void SuperMatrixProcessor::handleMidi (const juce::MidiMessage& m)
@@ -124,26 +208,45 @@ void SuperMatrixProcessor::handleMidi (const juce::MidiMessage& m)
 
     if (m.isNoteOn())
     {
-        sustainedNotes[(size_t) m.getNoteNumber()] = false;
-        engine.noteOn (m.getNoteNumber(), m.getFloatVelocity(), p);
+        const auto d = detail.take (m);
+        if (d.fine) fineVelocitySeen.store (true, std::memory_order_relaxed);
+        PerNote pn;
+        if (perNote->load (std::memory_order_relaxed) > 0.5f)
+        {
+            const int ch = m.getChannel();
+            pn.id = d.id;
+            pn.tuning = d.tuning;
+            pn.channel = ch;
+            if (ch > 1)
+            {
+                const auto& c = member[(size_t) ch];
+                pn.bend = c.bend * memberBendRange; pn.pressure = c.pressure; pn.timbre = c.timbre;
+            }
+            sustainedNotes[(size_t) m.getNoteNumber()] &= ~((1u << ch) | 1u);
+        }
+        else
+            sustainedNotes[(size_t) m.getNoteNumber()] = 0;
+        engine.noteOn (m.getNoteNumber(), d.velocity, p, pn);
         midiActivity.store (6);
     }
     else if (m.isNoteOff())
     {
         const int n = m.getNoteNumber();
-        if (sustainDown) sustainedNotes[(size_t) n] = true;
-        else             engine.noteOff (n, m.getFloatVelocity(), p);
+        const int ch = perNote->load (std::memory_order_relaxed) > 0.5f ? m.getChannel() : 0;
+        if (sustainDown) sustainedNotes[(size_t) n] |= 1u << ch;
+        else             engine.noteOff (n, m.getFloatVelocity(), p, ch);
     }
     else if (m.isAllSoundOff())
     {
         engine.allSoundOff();
-        sustainedNotes.fill (false);
+        sustainedNotes.fill (0);
     }
     else if (m.isAllNotesOff())
     {
         engine.allNotesOff (p);
-        sustainedNotes.fill (false);
+        sustainedNotes.fill (0);
     }
+    else if (handleMember (m)) return;
     else if (m.isController())
     {
         const int cc = m.getControllerNumber();
@@ -157,12 +260,11 @@ void SuperMatrixProcessor::handleMidi (const juce::MidiMessage& m)
             case 64:
             {
                 const bool down = v >= 0.5f;
-                if (sustainDown && ! down)
-                    for (int n = 0; n < 128; ++n)
-                        if (sustainedNotes[(size_t) n]) { engine.noteOff (n, 0.0f, p); sustainedNotes[(size_t) n] = false; }
+                if (sustainDown && ! down) releaseSustained (p);
                 sustainDown = down;
                 break;
             }
+            case 88: detail.velocityPrefix (m.getChannel(), m.getControllerValue()); break;
             default: break;
         }
     }
@@ -213,6 +315,12 @@ void SuperMatrixProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         {
             engine.render (left + pos, right + pos, t - pos, P.data());
             pos = t;
+        }
+        juce::Optional<notedetail::Expression> expr;
+        if (detail.read (meta.data, meta.numBytes, expr))
+        {
+            if (expr.hasValue()) handleExpression (*expr);
+            continue;
         }
         handleMidi (meta.getMessage());
     }
@@ -420,7 +528,7 @@ void SuperMatrixProcessor::handleAsyncUpdate()
 void SuperMatrixProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement root ("SUPERMATRIX");
-    root.setAttribute ("version", "0.3.2");
+    root.setAttribute ("version", "0.4.0");
     root.setAttribute ("bank", currentBank);
     root.setAttribute ("patch", currentPatch);
     root.setAttribute ("name", patchName);

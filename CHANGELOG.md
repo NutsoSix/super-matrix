@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 (2026-12-23): fine velocity and per-note expression
+
+- **Fine velocity:** the VST3 now uses the full velocity the DAW sends instead of
+  rounding it to 128 steps. You hear a difference only if your DAW or controller
+  sends more than MIDI 1.0 does. The standalone app understands high resolution
+  velocity from MIDI 1.0 keyboards (CC 88).
+- **PER-NOTE** (new button, off by default): each note gets its own pitch,
+  pressure and timbre, from VST3 note expression, from MPE controllers (channels
+  2-16, bend range 48 semitones or what the controller sets) and from polyphonic
+  aftertouch. Timbre plays LEVER 3 in the modulation matrix. It is saved with the
+  session, not with a patch.
+- The display shows what arrives: VEL 7-BIT or VEL FINE, and PER-NOTE.
+- With PER-NOTE off and ordinary MIDI, the sound is identical to 0.3.3.
+
 ## 0.3.3 (2026-12-22)
 
 - **Fixed:** file windows (load SysEx / MIDI, save a bank) now belong to the window they were

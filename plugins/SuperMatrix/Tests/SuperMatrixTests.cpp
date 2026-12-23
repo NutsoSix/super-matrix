@@ -379,8 +379,151 @@ static void testRefSys()
     SuperMatrixProcessor q; q.setStateInformation (st.getData(), (int) st.getSize());
     CHECK (q.apvts.getRawParameterValue ("refon")->load() > 0.5f && std::abs (q.apvts.getRawParameterValue ("refroom")->load() - 80.0f) < 0.01f,
            "REF SYS settings are saved with the session");
-    CHECK (p.getParameters().size() == pi::NumParams + 5, "five REF SYS host parameters after the patch table");
+    CHECK (p.getParameters().size() == pi::NumParams + 6, "five REF SYS host parameters and PER-NOTE after the patch table");
     CHECK (p.apvts.getParameter ("refwall")->getText (1.0f, 20) == "+5.0 dB" && p.apvts.getParameter ("refstage")->getText (0.5f, 20) == "x1.10", "REF SYS value text");
+}
+
+// Fine velocity and per-note pitch / pressure / timbre (0.4.0).
+static void testNoteDetail()
+{
+    std::printf ("[9] Note detail\n");
+    namespace nd = notedetail;
+    auto set = [] (SuperMatrixProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+    // one voice, one plain oscillator, no drift: pitch and level can be measured
+    auto make = [&] (bool perNote)
+    {
+        auto p = std::make_unique<SuperMatrixProcessor>();
+        for (auto kv : std::initializer_list<std::pair<const char*, float>> { { "analog", 0.0f }, { "spread", 0.0f }, { "v2vol", 0.0f }, { "v1vol", 63.0f }, { "cutoff", 127.0f }, { "res", 0.0f }, { "drive", 0.0f } })
+            set (*p, kv.first, kv.second);
+        set (*p, "pernote", perNote ? 1.0f : 0.0f);
+        p->prepareToPlay (48000.0, 256);
+        return p;
+    };
+    using Fill = std::function<void (int, juce::MidiBuffer&)>;
+    auto run = [] (SuperMatrixProcessor& p, int blocks, const Fill& f)
+    {
+        juce::AudioBuffer<float> buf (2, 256);
+        std::vector<float> out;
+        for (int b = 0; b < blocks; ++b) { juce::MidiBuffer m; f (b, m); p.processBlock (buf, m); out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + 256); }
+        return out;
+    };
+    // energy at a frequency over the last n samples (Goertzel, Hann window)
+    auto tone = [] (const std::vector<float>& x, double midiNote, int n = 24000)
+    {
+        const double w = 2.0 * juce::MathConstants<double>::pi * 440.0 * std::pow (2.0, (midiNote - 69.0) / 12.0) / 48000.0;
+        double re = 0, im = 0; const size_t s = x.size() - (size_t) n;
+        for (int i = 0; i < n; ++i) { const double h = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / n); re += h * x[s + (size_t) i] * std::cos (w * i); im += h * x[s + (size_t) i] * std::sin (w * i); }
+        return std::sqrt (re * re + im * im) / n;
+    };
+    auto on = [] (juce::MidiBuffer& m, int ch, int note, int vel = 100) { m.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) vel), 0); };
+
+    // --- the messages
+    {
+        juce::MidiBuffer b; nd::Reader r; juce::Optional<nd::Expression> e;
+        nd::write (b, 0, nd::noteVelocity, nd::quantise (0.7001)); nd::write (b, 0, nd::noteId, 1234567);
+        nd::write (b, 0, nd::noteTuning, nd::quantise (nd::semisToUnit (-0.5)));
+        int n = 0; bool inlineSize = true;
+        for (auto m : b) { inlineSize = inlineSize && m.numBytes == 8; if (r.read (m.data, m.numBytes, e) && ! e.hasValue()) ++n; }
+        const auto note = r.take (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 89));
+        CHECK (n == 3 && inlineSize, "detail messages are read back, 8 bytes each");
+        CHECK (std::abs (note.velocity - 0.7001f) < 1.0e-6f && note.fine && note.id == 1234567 && std::abs (note.tuning + 0.5f) < 1.0e-5f, "velocity, id and tuning survive");
+        const auto next = r.take (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 89));
+        CHECK (next.velocity == 89.0f / 127.0f && ! next.fine && next.id == -1 && next.tuning == 0.0f, "details belong to one note only");
+        r.velocityPrefix (1, 64);
+        const auto hr = r.take (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 89));
+        CHECK (hr.velocity > 89.0f / 127.0f && hr.velocity < 90.0f / 127.0f && hr.fine, "CC 88 (MIDI 1.0 high resolution velocity) lands between two steps");
+        r.velocityPrefix (1, 0);
+        CHECK (r.take (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 89)).velocity == 89.0f / 127.0f, "CC 88 = 0 changes nothing");
+        CHECK (nd::isSevenBit (89.0 / 127.0) && ! nd::isSevenBit (89.4 / 127.0) && nd::unitToSemis (nd::toUnit (nd::quantise (0.5))) == 0.0f, "MIDI 1.0 velocities and centre tuning stay exact");
+        const juce::uint8 foreign[8] { 0xf0, 0x7e, 0x50, 0, 0, 0, 0, 0xf7 };
+        CHECK (! r.read (foreign, 8, e), "other SysEx is left alone");
+    }
+
+    // --- velocity: 200 steps between two MIDI 1.0 values all sound different, in order
+    {
+        std::vector<double> lv;
+        for (int i = 0; i <= 8; ++i)
+        {
+            auto p = make (false); set (*p, "fx_velvca1", 63.0f); set (*p, "vca1", 0.0f);
+            auto x = run (*p, 40, [&] (int b, juce::MidiBuffer& m) { if (b == 0) { if (i > 0 && i < 8) nd::write (m, 0, nd::noteVelocity, nd::quantise ((64.0 + i / 8.0) / 127.0)); on (m, 1, 60, i == 8 ? 65 : 64); } });
+            double s = 0; for (size_t k = x.size() - 4800; k < x.size(); ++k) s += (double) x[k] * x[k];
+            lv.push_back (s);
+        }
+        bool rising = true; for (size_t i = 1; i < lv.size(); ++i) rising = rising && lv[i] > lv[i - 1];
+        CHECK (rising, "seven levels between velocity 64 and 65, each louder than the last");
+    }
+
+    // --- PER-NOTE off: channels and poly pressure act on everything, as before
+    {
+        auto p = make (false);
+        auto x = run (*p, 160, [&] (int b, juce::MidiBuffer& m) { if (b == 0) { on (m, 2, 60); on (m, 3, 67); m.addEvent (juce::MidiMessage::pitchWheel (2, 16383), 1); } });
+        CHECK (tone (x, 62) > 20.0 * tone (x, 60) && tone (x, 69) > 20.0 * tone (x, 67), "off: a bend on any channel moves all notes by BEND");
+    }
+    // --- PER-NOTE on, MPE
+    {
+        auto p = make (true);
+        auto x = run (*p, 160, [&] (int b, juce::MidiBuffer& m)
+        {
+            if (b == 0) { on (m, 2, 60); on (m, 3, 67); }
+            if (b == 4) m.addEvent (juce::MidiMessage::pitchWheel (2, 8192 + 8192 * 3 / 48), 0);
+        });
+        CHECK (tone (x, 63) > 20.0 * tone (x, 60), "MPE: the bent note moves 3 semitones (range 48)");
+        CHECK (tone (x, 67) > 20.0 * tone (x, 70), "MPE: the other note stays");
+        run (*p, 1, [&] (int, juce::MidiBuffer& m) { m.addEvent (juce::MidiMessage::noteOff (2, 67), 0); });
+        x = run (*p, 120, [] (int, juce::MidiBuffer&) {});
+        CHECK (tone (x, 67) > 1.0e-3, "MPE: a note off on another channel does not end the note");
+        x = run (*p, 400, [&] (int b, juce::MidiBuffer& m) { if (b == 0) { m.addEvent (juce::MidiMessage::noteOff (2, 60), 0); m.addEvent (juce::MidiMessage::noteOff (3, 67), 0); } });
+        CHECK (p->engine.activeCount() == 0, "MPE: every note ends");
+        x = run (*p, 160, [&] (int b, juce::MidiBuffer& m) { if (b == 0) { on (m, 1, 60); on (m, 2, 67); m.addEvent (juce::MidiMessage::pitchWheel (2, 8192), 0); m.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0); } });
+        CHECK (tone (x, 62) > 20.0 * tone (x, 60) && tone (x, 69) > 20.0 * tone (x, 67), "MPE: channel 1 bends the whole synth");
+    }
+    {
+        auto p = make (true);      // same key on two channels, sustain pedal
+        run (*p, 8, [&] (int b, juce::MidiBuffer& m)
+        {
+            if (b == 0) { on (m, 2, 60); on (m, 3, 60); m.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 1); }
+            if (b == 4) { m.addEvent (juce::MidiMessage::noteOff (2, 60), 0); m.addEvent (juce::MidiMessage::noteOff (3, 60), 0); }
+        });
+        CHECK (p->engine.activeCount() == 2, "MPE: one key on two channels = two voices, held by the pedal");
+        run (*p, 400, [&] (int b, juce::MidiBuffer& m) { if (b == 0) m.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0); });
+        CHECK (p->engine.activeCount() == 0, "MPE: pedal up ends both");
+    }
+    // --- PER-NOTE on, VST3 note expression by note id
+    {
+        auto p = make (true);
+        auto x = run (*p, 160, [&] (int b, juce::MidiBuffer& m)
+        {
+            if (b == 0) { nd::write (m, 0, nd::noteId, 11); on (m, 1, 60); nd::write (m, 0, nd::noteId, 12); on (m, 1, 67); }
+            if (b == 4) { nd::write (m, 0, nd::targetId, 12); nd::write (m, 0, nd::exprTuning, nd::quantise (nd::semisToUnit (-2.0))); }
+        });
+        CHECK (tone (x, 65) > 20.0 * tone (x, 67) && tone (x, 60) > 20.0 * tone (x, 58), "note expression: tuning moves the note with that id only");
+    }
+    for (int way = 0; way < 2; ++way)      // pressure to the filter: poly aftertouch, then note expression
+    {
+        auto level = [&] (bool press, bool other)
+        {
+            auto p = make (true); set (*p, "cutoff", 20.0f); set (*p, "fx_prvcf", 63.0f);
+            auto x = run (*p, 160, [&] (int b, juce::MidiBuffer& m)
+            {
+                if (b == 0) { nd::write (m, 0, nd::noteId, 5); on (m, 1, 60); }
+                if (b == 4 && press)
+                {
+                    if (way == 0) m.addEvent (juce::MidiMessage::aftertouchChange (1, other ? 61 : 60, 127), 0);
+                    else { nd::write (m, 0, nd::targetId, other ? 6 : 5); nd::write (m, 0, nd::exprPressure, nd::quantise (1.0)); }
+                }
+            });
+            return tone (x, 60 + 24);
+        };
+        const double none = level (false, false), mine = level (true, false), others = level (true, true);
+        CHECK (mine > 3.0 * none && std::abs (others - none) < 0.02 * none, way == 0 ? "poly aftertouch opens its own note's filter only" : "note expression: pressure reaches its own note only");
+    }
+    {
+        SuperMatrixProcessor p; juce::MemoryBlock st;
+        CHECK (p.apvts.getRawParameterValue ("pernote")->load() < 0.5f, "PER-NOTE starts off");
+        set (p, "pernote", 1.0f); p.selectPatch (0, 3); p.getStateInformation (st);
+        SuperMatrixProcessor q; q.setStateInformation (st.getData(), (int) st.getSize());
+        CHECK (q.apvts.getRawParameterValue ("pernote")->load() > 0.5f && ! p.isEdited(), "PER-NOTE is saved with the session, not the patch");
+    }
 }
 
 static void snapshot (const juce::File& out)
@@ -460,6 +603,7 @@ int main (int argc, char** argv)
     testFilterModesAndKeyModes();
     testCpu();
     testRefSys();
+    testNoteDetail();
     std::printf ("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

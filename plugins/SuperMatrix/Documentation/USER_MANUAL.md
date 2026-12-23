@@ -1,4 +1,4 @@
-# Super Matrix 0.3.3 - User Manual
+# Super Matrix 0.4.0 - User Manual
 
 Super Matrix is a 32-voice analog-style polysynth built on the Oberheim Matrix
 voice. It plays Matrix-6 / 6R / 1000 patches and Matrix-12 / Xpander patches.
@@ -10,7 +10,7 @@ Formats: VST3 instrument and a standalone Windows app (ASIO or Windows Audio).
 
 ## 1. Installing
 
-Run `SuperMatrix-0.3.3-Windows-Setup.exe`.
+Run `SuperMatrix-0.4.0-Windows-Setup.exe`.
 
 * **VST3**: the default folder is `C:\Program Files\Common Files\VST3`. If you
   choose "Install for me only", it goes to
@@ -67,6 +67,23 @@ You can also play the on-screen keyboard with the mouse.
 MIDI controllers: CC1 is the mod wheel, CC2 lever 3, CC4 pedal 1, CC11 pedal 2,
 CC64 sustain. Channel and poly aftertouch both drive Pressure. Program change
 selects a patch in the current bank.
+
+### Fine velocity and PER-NOTE
+
+Velocity is used as finely as your DAW sends it. The display shows **VEL FINE**
+once a velocity between two MIDI 1.0 steps has arrived, otherwise **VEL 7-BIT**.
+
+**PER-NOTE** (next to KEY MODE) lets each note have its own pitch, pressure and
+timbre. Turn it on for MPE controllers and for VST3 note expression:
+
+- MPE: channel 1 plays the whole synth, channels 2-16 play one note each. The
+  bend range is 48 semitones unless the controller sets another.
+- Polyphonic aftertouch reaches only its own note.
+- Timbre (MPE CC74, or the Timbre expression) is **LEVER 3** in the modulation
+  matrix; route it to anything there.
+
+It starts off, is saved with your session, and does not belong to a patch. With
+PER-NOTE off, bends and pressure act on all notes, as in earlier versions.
 
 ## 4. Loading Oberheim patches
 

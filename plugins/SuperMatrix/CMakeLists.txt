@@ -1,4 +1,4 @@
-# SuperMatrix v0.2.0 - 32-voice Oberheim-style polysynth: Matrix-6/1000 voice
+# SuperMatrix v0.4.0 - 32-voice Oberheim-style polysynth: Matrix-6/1000 voice
 # plus Matrix-12/Xpander extensions (15-mode VCF, 5 ENV, 5 LFO, 20 mod paths),
 # loads Matrix-6/6R/1000 and Matrix-12/Xpander SysEx (.syx / .mid).
 
@@ -25,7 +25,7 @@ juce_add_plugin(SuperMatrix
     PLUGIN_CODE Smx1
     FORMATS ${PLUGIN_FORMATS}
     PRODUCT_NAME "SuperMatrix"
-    VERSION 0.3.3
+    VERSION 0.4.0
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon_small.png"
     IS_SYNTH TRUE
@@ -83,6 +83,10 @@ target_compile_definitions(SuperMatrix
         _USE_MATH_DEFINES=1
 )
 
+# Fine velocity and per-note expression in the VST3 (Source/midi2).
+include("${CMAKE_CURRENT_SOURCE_DIR}/Source/midi2/Midi2.cmake")
+notedetail_enable(SuperMatrix)
+
 if(WIN32)
     # ASIO in the standalone's device list (JUCE 9 ships the IASIO headers).
     target_compile_definitions(SuperMatrix PUBLIC JUCE_ASIO=1)
@@ -135,4 +139,9 @@ if(WIN32 AND SUPERMATRIX_BUILD_TESTS)
     target_include_directories(SuperMatrixUiHost PRIVATE $<TARGET_PROPERTY:SuperMatrix,INCLUDE_DIRECTORIES>)
     target_compile_definitions(SuperMatrixUiHost PRIVATE $<TARGET_PROPERTY:SuperMatrix,COMPILE_DEFINITIONS>)
     target_link_libraries(SuperMatrixUiHost PRIVATE SuperMatrix)
+endif()
+
+if(WIN32 AND SUPERMATRIX_BUILD_TESTS)
+    # loads the built .vst3 through the VST3 interfaces (fine velocity, note expression)
+    notedetail_add_test(SuperMatrixVst3NoteTest)
 endif()

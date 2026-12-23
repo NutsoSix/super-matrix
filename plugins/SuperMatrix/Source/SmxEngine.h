@@ -76,6 +76,20 @@ inline const float* poleMix (int mode)
     return t[juce::jlimit (0, 14, mode)];
 }
 
+// What one note carries beyond key and velocity. All zero (as with plain MIDI) changes nothing.
+struct PerNote
+{
+    int id = -1;             // the host's note id (VST3 note expression)
+    int channel = 0;         // MPE member channel, 0 = not tied to one
+    float tuning = 0.0f;     // semitones, from the note on
+    float expression = 0.0f; // semitones, from VST3 note expression
+    float bend = 0.0f;       // semitones, from the MPE channel's pitch bend
+    float pressure = 0.0f;   // 0..1
+    float timbre = -1.0f;    // 0..1, < 0 = none: LEVER 3 is the global one
+    float semitones() const noexcept { return tuning + expression + bend; }
+    bool onChannel (int c) const noexcept { return c == 0 || channel == 0 || channel == c; }
+};
+
 // Performance controls shared by all voices.
 struct Globals
 {
@@ -172,6 +186,7 @@ public:
     int  note = -1;
     juce::uint32 age = 0;
     float uniOffset = 0.0f;  // -1..+1 position inside a unison stack
+    PerNote pn;              // this note's own pitch, pressure and timbre (0.4.0)
     float pan = 0.0f;        // -1..+1 base pan from the voice index
 
     void prepare (double sr, int idx)
@@ -189,6 +204,7 @@ public:
     {
         active = gate = false;
         note = -1;
+        pn = {};
         for (auto& e : envs) e.reset();
         for (auto& s : ys) s = 0.0f;
         for (auto& r : rampVal) r = 0.0f;
@@ -200,8 +216,9 @@ public:
 
     float level() const { return active ? juce::jmax (envs[1].level, peak) : 0.0f; }
 
-    void noteOn (int n, float vel, bool newGate, juce::uint32 newAge, const float* P)
+    void noteOn (int n, float vel, bool newGate, juce::uint32 newAge, const float* P, const PerNote& perNote = {})
     {
+        pn = perNote;
         const bool wasActive = active;
         note = n;
         velocity = vel;
@@ -252,8 +269,9 @@ public:
             if ((int) P[pi::ramp (k, pi::rTrig)] == 3) rampVal[k] = 0.0f;   // external gated
     }
 
-    void legatoTo (int n, const float* P)
+    void legatoTo (int n, const float* P, const PerNote& perNote = {})
     {
+        pn = perNote;
         lagStart = lagNote;
         note = n;
         trigger (false, P);
@@ -327,12 +345,14 @@ private:
         src[sGate] = gate ? 1.0f : 0.0f;
         src[sVel] = velocity;
         src[sRelVel] = releaseVel;
-        src[sPressure] = G.pressure;
+        const float pressure = juce::jmax (G.pressure, pn.pressure);
+        const float pnSt = pn.semitones();
+        src[sPressure] = pressure;
         src[sPed1] = G.ped1;
         src[sPed2] = G.ped2;
         src[sBend] = G.bend;
         src[sWheel] = G.wheel;
-        src[sLever3] = G.lever3;
+        src[sLever3] = pn.timbre >= 0.0f ? pn.timbre : G.lever3;
         src[sRandom] = randomVal;
         src[sVib] = G.vib;
         src[sKbd] = ((float) note - 36.0f) / 63.0f;
@@ -378,7 +398,7 @@ private:
         for (int k = 0; k < pi::numLfos; ++k)
         {
             float spd = P[pi::lfo (k, pi::lSpd)] + mod[dLfo1Spd + 2 * k];
-            if (k == 0) spd += fx (pi::fxPresLfo1) * G.pressure;
+            if (k == 0) spd += fx (pi::fxPresLfo1) * pressure;
             if (k == 1) spd += fx (pi::fxKbdLfo2) * src[sKbd];
             const float hz = lfoHz (juce::jlimit (0.0f, 63.0f, spd));
             lfoPhase[k] += hz * dt;
@@ -480,7 +500,7 @@ private:
         {
             const bool kbd = P[pi::vco (o, pi::vKbd)] > 0.5f;
             const bool lag = P[pi::vco (o, pi::vLag)] > 0.5f;
-            float s = kbd ? (lag ? lagNote : (float) note) : 60.0f;
+            float s = kbd ? (lag ? lagNote : (float) note) + pnSt : 60.0f;
             s += P[pi::vco (o, pi::vFreq)] + P[pi::vco (o, pi::vDetune)] * 0.016f;
             if (P[pi::vco (o, pi::vBend)] > 0.5f) s += bendSt;
             if (P[pi::vco (o, pi::vVib)] > 0.5f)  s += vibSt;
@@ -513,15 +533,15 @@ private:
             // patches with tracking store their cutoff ~35 units lower than
             // patches without it (median 20 vs 55 over the factory banks):
             // tracking from C1 restores that offset around middle C.
-            if (kbd) u += (lag ? lagNote : (float) note) - 24.0f;
+            if (kbd) u += (lag ? lagNote : (float) note) + pnSt - 24.0f;
             if (P[pi::misc (pi::fBend)] > 0.5f) u += bendSt;
             if (P[pi::misc (pi::fVib)] > 0.5f)  u += vibSt;
-            u += fx (pi::fxEnv1Vcf) * envOut[0] + fx (pi::fxPresVcf) * G.pressure;
+            u += fx (pi::fxEnv1Vcf) * envOut[0] + fx (pi::fxPresVcf) * pressure;
             u += mod[dVcfFreq];
             u += driftCut * analog * 1.5f;
             tgt[iCut] = juce::jlimit (-10.0f, 150.0f, u);
             tgt[iRes] = juce::jlimit (0.0f, 1.0f, (P[pi::misc (pi::res)] + mod[dVcfRes]) / 63.0f);
-            float fm = P[pi::misc (pi::fmAmt)] + mod[dVcfFm] + fx (pi::fxEnv3Fm) * envOut[2] + fx (pi::fxPresFm) * G.pressure;
+            float fm = P[pi::misc (pi::fmAmt)] + mod[dVcfFm] + fx (pi::fxEnv3Fm) * envOut[2] + fx (pi::fxPresFm) * pressure;
             tgt[iFm] = juce::jlimit (0.0f, 63.0f, fm) / 63.0f;
             tgt[iDrive] = juce::jlimit (0.0f, 63.0f, P[pi::drive] + mod[dDrive]) / 63.0f;
         }
@@ -726,7 +746,15 @@ public:
         heldCount = 0;
     }
 
-    void noteOn (int note, float vel, const float* P)
+    // Applies f (PerNote&) to every sounding voice whose note matches.
+    template <typename Match, typename Fn>
+    void forNotes (Match&& match, Fn&& f)
+    {
+        for (int i = 0; i < heldCount; ++i) if (match (held[i], heldPn[i])) f (heldPn[i]);
+        for (auto& v : voices) if (v.active && match (v.note, v.pn)) f (v.pn);
+    }
+
+    void noteOn (int note, float vel, const float* P, const PerNote& pn = {})
     {
         const int mode = (int) P[pi::kbMode];
         const int poly = lists::polyCount ((int) P[pi::poly]);
@@ -734,7 +762,7 @@ public:
         if (mode == 2) // unison
         {
             const bool wasHeld = heldCount > 0;
-            pushHeld (note);
+            pushHeld (note, pn);
             const int uni = juce::jlimit (1, poly, juce::roundToInt (P[pi::uniVoices]));
             if (uni != lastUni) { for (auto& v : voices) if (v.active) v.noteOff (0.0f, P); lastUni = uni; }
 
@@ -742,8 +770,8 @@ public:
             {
                 auto& v = voices[(size_t) i];
                 v.uniOffset = uni > 1 ? (2.0f * (float) i / (float) (uni - 1) - 1.0f) : 0.0f;
-                if (wasHeld && v.gate) v.legatoTo (note, P);
-                else                   v.noteOn (note, vel, true, ++counter, P);
+                if (wasHeld && v.gate) v.legatoTo (note, P, pn);
+                else                   v.noteOn (note, vel, true, ++counter, P, pn);
             }
             return;
         }
@@ -755,9 +783,9 @@ public:
         for (int i = 0; i < poly; ++i)
         {
             auto& v = voices[(size_t) i];
-            if (v.active && v.note == note)
+            if (v.active && v.note == note && v.pn.onChannel (pn.channel))
             {
-                v.noteOn (note, vel, ! v.gate, ++counter, P);
+                v.noteOn (note, vel, ! v.gate, ++counter, P, pn);
                 return;
             }
         }
@@ -800,10 +828,10 @@ public:
         }
 
         if (pick >= 0)
-            voices[(size_t) pick].noteOn (note, vel, true, ++counter, P);
+            voices[(size_t) pick].noteOn (note, vel, true, ++counter, P, pn);
     }
 
-    void noteOff (int note, float relVel, const float* P)
+    void noteOff (int note, float relVel, const float* P, int channel = 0)   // channel 0: any
     {
         if ((int) P[pi::kbMode] == 2)
         {
@@ -811,7 +839,7 @@ public:
             removeHeld (note);
             if (heldCount > 0 && wasTop)
             {
-                for (auto& v : voices) if (v.gate) v.legatoTo (held[heldCount - 1], P);
+                for (auto& v : voices) if (v.gate) v.legatoTo (held[heldCount - 1], P, heldPn[heldCount - 1]);
             }
             else if (heldCount == 0)
             {
@@ -821,7 +849,7 @@ public:
         }
 
         for (auto& v : voices)
-            if (v.gate && v.note == note)
+            if (v.gate && v.note == note && v.pn.onChannel (channel))
                 v.noteOff (relVel, P);
     }
 
@@ -896,17 +924,17 @@ private:
         globals.vib = w * amt / 63.0f;
     }
 
-    void pushHeld (int note)
+    void pushHeld (int note, const PerNote& pn)
     {
         removeHeld (note);
-        if (heldCount < 128) held[heldCount++] = note;
+        if (heldCount < 128) { heldPn[heldCount] = pn; held[heldCount++] = note; }
     }
 
     void removeHeld (int note)
     {
         int w = 0;
         for (int i = 0; i < heldCount; ++i)
-            if (held[i] != note) held[w++] = held[i];
+            if (held[i] != note) { heldPn[w] = heldPn[i]; held[w++] = held[i]; }
         heldCount = w;
     }
 
@@ -915,6 +943,7 @@ private:
     juce::uint32 counter = 0;
     int rotor = 0, lastUni = 0;
     int held[128] {};
+    PerNote heldPn[128] {};
     int heldCount = 0;
     float vibPhase = 0.0f, vibHeld = 0.0f;
     Rng vibRng;
