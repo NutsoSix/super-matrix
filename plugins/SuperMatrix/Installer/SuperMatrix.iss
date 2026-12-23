@@ -17,7 +17,7 @@
 ;   Setup.exe /VERYSILENT /CURRENTUSER /DIR=<dir> /VST3DIR=<dir>
 
 #define ProductName "Super Matrix"
-#define AppVersion "0.3.2"
+#define AppVersion "0.3.3"
 #define CompanyName "NutsoSix"
 #define AppURL "https://github.com/NutsoSix/super-matrix"
 #define Root "..\..\.."

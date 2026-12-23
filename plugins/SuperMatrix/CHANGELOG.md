@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 (2026-12-22)
+
+- **Fixed:** file windows (load SysEx / MIDI, save a bank) now belong to the window they were
+  opened from and come to the front. Before, one could open behind the DAW,
+  and the plugin then looked frozen.
+- A second click on the button shows the open file window again.
+- The sound and saved sessions are unchanged.
+
 ## 0.3.2 (2026-12-22)
 
 - **Publisher is now NutsoSix** (was Noizefield) in the plugin, the installer

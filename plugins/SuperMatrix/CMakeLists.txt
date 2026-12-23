@@ -25,7 +25,7 @@ juce_add_plugin(SuperMatrix
     PLUGIN_CODE Smx1
     FORMATS ${PLUGIN_FORMATS}
     PRODUCT_NAME "SuperMatrix"
-    VERSION 0.3.2
+    VERSION 0.3.3
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon_small.png"
     IS_SYNTH TRUE
@@ -125,4 +125,14 @@ if(SUPERMATRIX_BUILD_TESTS)
         juce::juce_data_structures juce::juce_dsp juce::juce_events
         juce::juce_graphics juce::juce_gui_basics juce::juce_gui_extra
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+endif()
+
+if(WIN32 AND SUPERMATRIX_BUILD_TESTS)
+    # the real editor in a plain window, driven by Tests/ui_files_test.mjs
+    juce_add_console_app(SuperMatrixUiHost PRODUCT_NAME "SuperMatrixUiHost")
+    target_sources(SuperMatrixUiHost PRIVATE Tests/SuperMatrixUiHost.cpp)
+    target_compile_features(SuperMatrixUiHost PRIVATE cxx_std_20)
+    target_include_directories(SuperMatrixUiHost PRIVATE $<TARGET_PROPERTY:SuperMatrix,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(SuperMatrixUiHost PRIVATE $<TARGET_PROPERTY:SuperMatrix,COMPILE_DEFINITIONS>)
+    target_link_libraries(SuperMatrixUiHost PRIVATE SuperMatrix)
 endif()

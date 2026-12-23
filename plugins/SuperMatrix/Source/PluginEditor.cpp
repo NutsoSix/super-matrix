@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "NativePopups.h"   // file windows stay above the DAW
 
 using namespace smx;
 using namespace smx::ui;
@@ -317,7 +318,8 @@ public:
 
     void load()
     {
-        chooser = std::make_unique<juce::FileChooser> ("Load Oberheim SysEx / MIDI / Super Matrix bank",
+        if (chooser != nullptr && chooser->bringToFront()) return;
+        chooser = std::make_unique<nativepopups::OwnedFileChooser> ("Load Oberheim SysEx / MIDI / Super Matrix bank",
                                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
                                                        "*.syx;*.mid;*.midi;*.smxbank");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
@@ -332,7 +334,8 @@ public:
     void save()
     {
         const auto& b = proc.bank (proc.getCurrentBank());
-        chooser = std::make_unique<juce::FileChooser> ("Save bank",
+        if (chooser != nullptr && chooser->bringToFront()) return;
+        chooser = std::make_unique<nativepopups::OwnedFileChooser> ("Save bank",
                                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
                                                            .getChildFile (juce::File::createLegalFileName (b.name) + ".smxbank"),
                                                        "*.smxbank");
@@ -398,7 +401,7 @@ private:
     PanelButton prevBank { "<" }, nextBank { ">" };
     PanelButton loadBtn { "LOAD SYX / MID", col::vfd }, saveBtn { "SAVE BANK", col::vfd },
                 storeBtn { "STORE", col::vcf }, renameBtn { "RENAME" }, initBtn { "INIT PATCH" }, removeBtn { "REMOVE BANK" };
-    std::unique_ptr<juce::FileChooser> chooser;
+    std::unique_ptr<nativepopups::OwnedFileChooser> chooser;
 };
 
 // ===========================================================================

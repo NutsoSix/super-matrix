@@ -12,9 +12,17 @@ original instrument, not affiliated with Oberheim.
 
 ![Super Matrix](docs/screenshot.png)
 
+## New in 0.3.3: file windows open in front
+
+- **Fixed:** file windows (load SysEx / MIDI, save a bank) now belong to the window they were
+  opened from and come to the front. Before, one could open behind the DAW,
+  and the plugin then looked frozen.
+- A second click on the button shows the open file window again.
+- The sound and saved sessions are unchanged.
+
 ## Download
 
-Get **SuperMatrix-0.3.2-Windows-Setup.exe** from the
+Get **SuperMatrix-0.3.3-Windows-Setup.exe** from the
 [latest release](https://github.com/NutsoSix/super-matrix/releases/latest).
 It installs the VST3 instrument, the standalone app and the manual. The
 portable zip and the full source are on the same page, each with a `.sha256`
