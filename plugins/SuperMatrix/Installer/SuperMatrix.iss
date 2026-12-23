@@ -17,9 +17,9 @@
 ;   Setup.exe /VERYSILENT /CURRENTUSER /DIR=<dir> /VST3DIR=<dir>
 
 #define ProductName "Super Matrix"
-#define AppVersion "0.3.1"
-#define CompanyName "Noizefield"
-#define AppURL "https://noizefield.com"
+#define AppVersion "0.3.2"
+#define CompanyName "NutsoSix"
+#define AppURL "https://github.com/NutsoSix/super-matrix"
 #define Root "..\..\.."
 #define Rel Root + "\release\SuperMatrix-v" + AppVersion
 #define ExeName "SuperMatrix.exe"

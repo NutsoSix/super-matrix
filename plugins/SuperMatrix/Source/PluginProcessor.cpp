@@ -420,7 +420,7 @@ void SuperMatrixProcessor::handleAsyncUpdate()
 void SuperMatrixProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement root ("SUPERMATRIX");
-    root.setAttribute ("version", "0.3.1");
+    root.setAttribute ("version", "0.3.2");
     root.setAttribute ("bank", currentBank);
     root.setAttribute ("patch", currentPatch);
     root.setAttribute ("name", patchName);

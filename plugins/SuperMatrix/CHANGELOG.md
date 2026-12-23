@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 (2026-12-22)
+
+- **Publisher is now NutsoSix** (was Noizefield) in the plugin, the installer
+  and its images. Plugin IDs are unchanged, so sets and automation keep
+  working, and an upgrade installs over 0.3.1 in place. No sound changes.
+
 ## 0.3.1 (2026-12-21)
 
 - **License: GNU AGPLv3.** Super Matrix is now free software. The installer

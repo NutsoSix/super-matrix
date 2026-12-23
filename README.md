@@ -14,7 +14,7 @@ original instrument, not affiliated with Oberheim.
 
 ## Download
 
-Get **SuperMatrix-0.3.1-Windows-Setup.exe** from the
+Get **SuperMatrix-0.3.2-Windows-Setup.exe** from the
 [latest release](https://github.com/NutsoSix/super-matrix/releases/latest).
 It installs the VST3 instrument, the standalone app and the manual. The
 portable zip and the full source are on the same page, each with a `.sha256`

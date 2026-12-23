@@ -1,4 +1,4 @@
-# Super Matrix 0.3.1 - User Manual
+# Super Matrix 0.3.2 - User Manual
 
 Super Matrix is a 32-voice analog-style polysynth built on the Oberheim Matrix
 voice. It plays Matrix-6 / 6R / 1000 patches and Matrix-12 / Xpander patches.
@@ -10,7 +10,7 @@ Formats: VST3 instrument and a standalone Windows app (ASIO or Windows Audio).
 
 ## 1. Installing
 
-Run `SuperMatrix-0.3.1-Windows-Setup.exe`.
+Run `SuperMatrix-0.3.2-Windows-Setup.exe`.
 
 * **VST3**: the default folder is `C:\Program Files\Common Files\VST3`. If you
   choose "Install for me only", it goes to

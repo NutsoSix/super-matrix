@@ -12,7 +12,7 @@ elseif(APPLE)
 elseif(UNIX)
     set(PLUGIN_FORMATS VST3 LV2 Standalone)
     set(NEEDS_WEBVIEW2 FALSE)
-    set(LV2_URI "https://github.com/noizefield/audio-plugin-coder/SuperMatrix")
+    set(LV2_URI "https://github.com/NutsoSix/super-matrix")
 else()
     message(FATAL_ERROR "Unsupported platform")
 endif()
@@ -20,12 +20,12 @@ endif()
 message(STATUS "SuperMatrix: Building for ${PLUGIN_FORMATS}")
 
 juce_add_plugin(SuperMatrix
-    COMPANY_NAME "Noizefield"
+    COMPANY_NAME "NutsoSix"
     PLUGIN_MANUFACTURER_CODE Noiz
     PLUGIN_CODE Smx1
     FORMATS ${PLUGIN_FORMATS}
     PRODUCT_NAME "SuperMatrix"
-    VERSION 0.3.1
+    VERSION 0.3.2
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Assets/icon_small.png"
     IS_SYNTH TRUE

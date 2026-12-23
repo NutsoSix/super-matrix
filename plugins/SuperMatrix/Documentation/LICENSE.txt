@@ -1,4 +1,4 @@
-Super Matrix 0.3.1 (Oberheim-style polysynth)
+Super Matrix 0.3.2 (Oberheim-style polysynth)
 Copyright (C) 2026 NutsoSix
 
 This program is free software: you can redistribute it and/or modify it under
@@ -10,8 +10,8 @@ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License below for
 more details.
 
-Source code: https://github.com/NutsoSix/super-matrix/releases/tag/v0.3.1
-(SuperMatrix-0.3.1-source.zip). Third-party components and their licenses are
+Source code: https://github.com/NutsoSix/super-matrix/releases/tag/v0.3.2
+(SuperMatrix-0.3.2-source.zip). Third-party components and their licenses are
 listed in THIRD_PARTY_LICENSES.md.
 
 Oberheim, Matrix-6, Matrix-1000, Matrix-12 and Xpander are trademarks of their
